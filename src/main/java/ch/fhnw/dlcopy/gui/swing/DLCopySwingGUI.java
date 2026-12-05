@@ -2052,6 +2052,7 @@ public class DLCopySwingGUI extends JFrame
                 installerPanels.isTransferPrinterSelected(),
                 installerPanels.isTransferFirewallSelected(),
                 installerPanels.isCheckCopiesSelected(),
+                installerPanels.getSourceDataPartitionPassword(),
                 installLock).execute();
 
         updateTableActionListener

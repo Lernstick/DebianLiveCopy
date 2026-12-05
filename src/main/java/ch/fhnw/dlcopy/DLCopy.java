@@ -1700,39 +1700,100 @@ public class DLCopy {
             return;
         }
 
-        // mount persistence source
-        MountInfo sourceDataMountInfo = source.getDataPartition().mount();
-        String sourceDataPath = sourceDataMountInfo.getMountPath();
-        if (sourceDataPath == null) {
-            String errorMessage = "could not mount source data partition";
-            throw new IOException(errorMessage);
+        // open the source data partition if it is encrypted and not open yet
+        Partition sourceDataPartition = source.getDataPartition();
+        boolean openedSourceByInstaller = false;
+        if (sourceDataPartition.isLuksEncrypted()
+                && !isLuksMappingOpen(sourceDataPartition)) {
+            sourceDataPartition.luksOpen(
+                    installer.getSourceDataPartitionPassword());
+            openedSourceByInstaller = true;
         }
 
-        // mount persistence destination
-        MountInfo destinationDataMountInfo = destinationDataPartition.mount();
-        String destinationDataPath = destinationDataMountInfo.getMountPath();
-        if (destinationDataPath == null) {
-            String errorMessage = "could not mount destination data partition";
-            throw new IOException(errorMessage);
+        // open the destination data partition if it is encrypted and not open
+        // yet (the destination partition is formatted with the personal
+        // password if set, otherwise with the default LUKS password)
+        boolean openedDestinationByInstaller = false;
+        if (destinationDataPartition.isLuksEncrypted()
+                && !isLuksMappingOpen(destinationDataPartition)) {
+            String destinationPassword = installer.isPersonalPasswordSet()
+                    ? installer.getPersonalPassword()
+                    : Partition.DEFAULT_LUKS_PASSWORD;
+            destinationDataPartition.luksOpen(destinationPassword);
+            openedDestinationByInstaller = true;
         }
 
-        // TODO: use filecopier as soon as it supports symlinks etc.
-        copyPersistenceCp(installer, sourceDataPath,
-                destinationDataPath, dlCopyGUI);
+        try {
+            // mount persistence source
+            MountInfo sourceDataMountInfo = sourceDataPartition.mount();
+            String sourceDataPath = sourceDataMountInfo.getMountPath();
+            if (sourceDataPath == null) {
+                String errorMessage = "could not mount source data partition";
+                throw new IOException(errorMessage);
+            }
 
-        // remove original ssh config to make it unique for every system
-        removeSshConfig(destinationDataPath);
+            // mount persistence destination
+            MountInfo destinationDataMountInfo = destinationDataPartition.mount();
+            String destinationDataPath = destinationDataMountInfo.getMountPath();
+            if (destinationDataPath == null) {
+                String errorMessage = "could not mount destination data partition";
+                throw new IOException(errorMessage);
+            }
 
-        // update GUI
-        dlCopyGUI.showInstallUnmounting();
+            // TODO: use filecopier as soon as it supports symlinks etc.
+            copyPersistenceCp(installer, sourceDataPath,
+                    destinationDataPath, dlCopyGUI);
 
-        // umount both source and destination persistence partitions
-        //  (only if there were not mounted before)
-        if (!sourceDataMountInfo.alreadyMounted()) {
-            source.getDataPartition().umount();
+            // remove original ssh config to make it unique for every system
+            removeSshConfig(destinationDataPath);
+
+            // update GUI
+            dlCopyGUI.showInstallUnmounting();
+
+            // umount both source and destination persistence partitions
+            //  (only if there were not mounted before)
+            if (!sourceDataMountInfo.alreadyMounted()) {
+                sourceDataPartition.umount();
+            }
+            if (!destinationDataMountInfo.alreadyMounted()) {
+                destinationDataPartition.umount();
+            }
+        } finally {
+            // if we opened the LUKS mapping ourselves, make sure it is closed
+            // again (e.g. if the copy failed before the umount above)
+            if (openedSourceByInstaller
+                    && isLuksMappingOpen(sourceDataPartition)) {
+                try {
+                    sourceDataPartition.umount();
+                } catch (IOException | DBusException ex) {
+                    LOGGER.log(Level.WARNING, "", ex);
+                }
+            }
+            if (openedDestinationByInstaller
+                    && isLuksMappingOpen(destinationDataPartition)) {
+                try {
+                    destinationDataPartition.umount();
+                } catch (IOException | DBusException ex) {
+                    LOGGER.log(Level.WARNING, "", ex);
+                }
+            }
         }
-        if (!destinationDataMountInfo.alreadyMounted()) {
-            destinationDataPartition.umount();
+    }
+
+    /**
+     * returns <code>true</code>, if the LUKS mapping for the given partition is
+     * open, <code>false</code> otherwise
+     *
+     * @param partition the partition to check
+     * @return <code>true</code>, if the LUKS mapping for the given partition is
+     * open, <code>false</code> otherwise
+     */
+    public static boolean isLuksMappingOpen(Partition partition) {
+        try {
+            return !partition.getLUKSMappingName().isEmpty();
+        } catch (IOException ex) {
+            LOGGER.log(Level.WARNING, "", ex);
+            return false;
         }
     }
 

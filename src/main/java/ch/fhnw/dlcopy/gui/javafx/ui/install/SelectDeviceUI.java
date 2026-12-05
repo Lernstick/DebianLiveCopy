@@ -462,6 +462,7 @@ public class SelectDeviceUI extends View {
                 valChb(chbPrinterSettings), // if the printer settings should be transferred
                 valChb(chbFirewallSettings), // if the firewall settings should be transferred
                 valChb(chbCheckCopies), // if copies should be checked for errors
+                null, // the password to decrypt the source data partition (not supported yet)
                 installLock // the lock to aquire before executing in background
         ).execute();
     }

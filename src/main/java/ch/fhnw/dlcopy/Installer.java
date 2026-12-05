@@ -47,6 +47,7 @@ public class Installer extends InstallerOrUpgrader
     private final boolean transferPrinter;
     private final boolean transferFirewall;
     private final boolean checkCopies;
+    private final String sourceDataPartitionPassword;
 
     /**
      * creates a new Installer
@@ -67,14 +68,14 @@ public class Installer extends InstallerOrUpgrader
      * @param autoNumberIncrement the auto numbering increment
      * @param autoNumberMinDigits the minimal number of digits to use for auto
      * numbering
-     * @param personalPasswordSet if the data partition should be
-     * encrypted with a personal password
-     * @param personalPassword the personal password for data
-     * partition encryption
-     * @param secondaryPasswordSet if the data partition should be
-     * encrypted with a secondary password
-     * @param secondaryPassword the secondary password for data
-     * partition encryption
+     * @param personalPasswordSet if the data partition should be encrypted with
+     * a personal password
+     * @param personalPassword the personal password for data partition
+     * encryption
+     * @param secondaryPasswordSet if the data partition should be encrypted
+     * with a secondary password
+     * @param secondaryPassword the secondary password for data partition
+     * encryption
      * @param duressPasswordSet if a duress password should be set
      * @param duressPassword the duress password
      * @param randomFillDataPartition if the data partition should be filled
@@ -90,6 +91,8 @@ public class Installer extends InstallerOrUpgrader
      * @param transferNetwork if the network settings should be transferred
      * @param transferPrinter if the printer settings should be transferred
      * @param transferFirewall if the firewall settings should be transferred
+     * @param sourceDataPartitionPassword the password to decrypt the source
+     * data partition or null, if the source data partition is not encrypted
      * @param lock the lock to aquire before executing in background
      */
     public Installer(SystemSource source, List<StorageDevice> deviceList,
@@ -106,7 +109,8 @@ public class Installer extends InstallerOrUpgrader
             StorageDevice transferDevice, boolean transferExchange,
             boolean transferHome, boolean transferNetwork,
             boolean transferPrinter, boolean transferFirewall,
-            boolean checkCopies, Lock lock) {
+            boolean checkCopies, String sourceDataPartitionPassword,
+            Lock lock) {
 
         super(source, deviceList, exchangePartitionLabel,
                 exchangePartitionFileSystem, dataPartitionFileSystem,
@@ -134,6 +138,7 @@ public class Installer extends InstallerOrUpgrader
         this.transferNetwork = transferNetwork;
         this.transferPrinter = transferPrinter;
         this.transferFirewall = transferFirewall;
+        this.sourceDataPartitionPassword = sourceDataPartitionPassword;
     }
 
     @Override
@@ -270,5 +275,36 @@ public class Installer extends InstallerOrUpgrader
      */
     public DataPartitionMode getDataPartitionMode() {
         return dataPartitionMode;
+    }
+
+    /**
+     * returns the password to decrypt the source data partition or null, if no
+     * password is available
+     *
+     * @return the password to decrypt the source data partition or null
+     */
+    public String getSourceDataPartitionPassword() {
+        return sourceDataPartitionPassword;
+    }
+
+    /**
+     * returns true if the data partition should be encrypted with a personal
+     * password, false otherwise
+     *
+     * @return true if the data partition should be encrypted with a personal
+     * password, false otherwise
+     */
+    public boolean isPersonalPasswordSet() {
+        return personalPasswordSet;
+    }
+
+    /**
+     * returns the personal password for the data partition encryption or null,
+     * if no personal password is set
+     *
+     * @return the personal password for the data partition encryption or null
+     */
+    public String getPersonalPassword() {
+        return personalPassword;
     }
 }

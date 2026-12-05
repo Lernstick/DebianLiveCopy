@@ -19,6 +19,7 @@ import ch.fhnw.dlcopy.gui.swing.preferences.InstallationSourcePreferences;
 import ch.fhnw.filecopier.FileCopier;
 import ch.fhnw.jbackpack.JSqueezedLabel;
 import ch.fhnw.util.LernstickFileTools;
+import ch.fhnw.util.MountInfo;
 import ch.fhnw.util.Partition;
 import ch.fhnw.util.ProcessExecutor;
 import ch.fhnw.util.StorageDevice;
@@ -91,6 +92,12 @@ public class InstallerPanels extends JPanel implements DocumentListener {
     private boolean textFieldTriggeredSliderChange;
     private boolean listSelectionTriggeredSliderChange;
 
+    /**
+     * whether the default LUKS password decrypts the source data partition
+     * successfully (in which case no password needs to be entered manually)
+     */
+    private boolean sourceDataPartitionDefaultPasswordWorks;
+
     private int explicitExchangeSize;
 
     private CpActionListener cpActionListener;
@@ -106,6 +113,12 @@ public class InstallerPanels extends JPanel implements DocumentListener {
         initComponents();
 
         originalPasswordEchoChar = personalPasswordField.getEchoChar();
+
+        // the source data partition password field is only shown when needed
+        // (the empty panel is shown by default)
+        ((java.awt.CardLayout) basicDataPartitionCardPanel.getLayout()).show(
+                basicDataPartitionCardPanel,
+                "sourceDataPartitionNoPasswordPanel");
 
         storageDeviceListModel = new DefaultListModel<>();
         transferStorageDeviceListModel = new DefaultListModel<>();
@@ -417,6 +430,13 @@ public class InstallerPanels extends JPanel implements DocumentListener {
     public boolean isCopyDataSelected() {
         return copyDataPartitionCheckBox.isEnabled()
                 && copyDataPartitionCheckBox.isSelected();
+    }
+
+    public String getSourceDataPartitionPassword() {
+        if (sourceDataPartitionDefaultPasswordWorks) {
+            return Partition.DEFAULT_LUKS_PASSWORD;
+        }
+        return String.valueOf(sourceDataPartitionPasswordField.getPassword());
     }
 
     public String getExchangePartitionLabel() {
@@ -831,6 +851,12 @@ public class InstallerPanels extends JPanel implements DocumentListener {
         dataPartitionSeparator = new javax.swing.JSeparator();
         dataPartitionModeLabel = new javax.swing.JLabel();
         dataPartitionModeComboBox = new javax.swing.JComboBox<>();
+        basicDataPartitionCardPanel = new javax.swing.JPanel();
+        sourceDataPartitionPasswordPanel = new javax.swing.JPanel();
+        sourceDataPartitionPasswordLabel = new javax.swing.JLabel();
+        sourceDataPartitionPasswordField = new javax.swing.JPasswordField();
+        sourceDataPartitionPasswordToggleButton = new javax.swing.JToggleButton();
+        sourceDataPartitionNoPasswordPanel = new javax.swing.JPanel();
         detailsPanel = new javax.swing.JPanel();
         exchangePartitionDetailsPanel = new javax.swing.JPanel();
         exchangePartitionFileSystemPanel = new javax.swing.JPanel();
@@ -1132,6 +1158,11 @@ public class InstallerPanels extends JPanel implements DocumentListener {
         basicDataPartitionPanel.setLayout(new java.awt.GridBagLayout());
 
         copyDataPartitionCheckBox.setText(bundle.getString("Copy")); // NOI18N
+        copyDataPartitionCheckBox.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent evt) {
+                copyDataPartitionCheckBoxItemStateChanged(evt);
+            }
+        });
         gridBagConstraints = new java.awt.GridBagConstraints();
         gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
         gridBagConstraints.insets = new java.awt.Insets(10, 10, 10, 0);
@@ -1147,14 +1178,55 @@ public class InstallerPanels extends JPanel implements DocumentListener {
         dataPartitionModeLabel.setText(bundle.getString("DLCopySwingGUI.dataPartitionModeLabel.text")); // NOI18N
         gridBagConstraints = new java.awt.GridBagConstraints();
         gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
+        gridBagConstraints.anchor = java.awt.GridBagConstraints.LINE_START;
         gridBagConstraints.insets = new java.awt.Insets(5, 10, 5, 0);
         basicDataPartitionPanel.add(dataPartitionModeLabel, gridBagConstraints);
         gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridwidth = java.awt.GridBagConstraints.REMAINDER;
         gridBagConstraints.anchor = java.awt.GridBagConstraints.LINE_START;
-        gridBagConstraints.weightx = 1.0;
         gridBagConstraints.insets = new java.awt.Insets(5, 5, 5, 10);
         basicDataPartitionPanel.add(dataPartitionModeComboBox, gridBagConstraints);
+
+        basicDataPartitionCardPanel.setLayout(new java.awt.CardLayout());
+
+        sourceDataPartitionPasswordPanel.setLayout(new java.awt.GridBagLayout());
+
+        sourceDataPartitionPasswordLabel.setText(bundle.getString("Source_Data_Partition_Password_Label")); // NOI18N
+        sourceDataPartitionPasswordLabel.setToolTipText(bundle.getString("Source_Data_Partition_Password_ToolTipText")); // NOI18N
+        gridBagConstraints = new java.awt.GridBagConstraints();
+        gridBagConstraints.anchor = java.awt.GridBagConstraints.LINE_START;
+        gridBagConstraints.insets = new java.awt.Insets(5, 5, 10, 0);
+        sourceDataPartitionPasswordPanel.add(sourceDataPartitionPasswordLabel, gridBagConstraints);
+
+        sourceDataPartitionPasswordField.setToolTipText(bundle.getString("Source_Data_Partition_Password_ToolTipText")); // NOI18N
+        sourceDataPartitionPasswordField.setEnabled(false);
+        gridBagConstraints = new java.awt.GridBagConstraints();
+        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
+        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
+        gridBagConstraints.weightx = 1.0;
+        gridBagConstraints.insets = new java.awt.Insets(5, 5, 10, 0);
+        sourceDataPartitionPasswordPanel.add(sourceDataPartitionPasswordField, gridBagConstraints);
+
+        sourceDataPartitionPasswordToggleButton.setIcon(new javax.swing.ImageIcon(getClass().getResource("/icons/16x16/password-show-on.png"))); // NOI18N
+        sourceDataPartitionPasswordToggleButton.setToolTipText(bundle.getString("Source_Data_Partition_Password_ToolTipText")); // NOI18N
+        sourceDataPartitionPasswordToggleButton.setEnabled(false);
+        sourceDataPartitionPasswordToggleButton.setMargin(new java.awt.Insets(2, 2, 2, 2));
+        sourceDataPartitionPasswordToggleButton.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                sourceDataPartitionPasswordToggleButtonActionPerformed(evt);
+            }
+        });
+        gridBagConstraints = new java.awt.GridBagConstraints();
+        gridBagConstraints.gridwidth = java.awt.GridBagConstraints.REMAINDER;
+        gridBagConstraints.insets = new java.awt.Insets(5, 5, 10, 10);
+        sourceDataPartitionPasswordPanel.add(sourceDataPartitionPasswordToggleButton, gridBagConstraints);
+
+        basicDataPartitionCardPanel.add(sourceDataPartitionPasswordPanel, "sourceDataPartitionPasswordPanel");
+        basicDataPartitionCardPanel.add(sourceDataPartitionNoPasswordPanel, "sourceDataPartitionNoPasswordPanel");
+
+        gridBagConstraints = new java.awt.GridBagConstraints();
+        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
+        gridBagConstraints.weightx = 1.0;
+        basicDataPartitionPanel.add(basicDataPartitionCardPanel, gridBagConstraints);
 
         gridBagConstraints = new java.awt.GridBagConstraints();
         gridBagConstraints.gridwidth = java.awt.GridBagConstraints.REMAINDER;
@@ -1784,6 +1856,15 @@ public class InstallerPanels extends JPanel implements DocumentListener {
                 duressPasswordToggleButton, duressPasswordField);
     }//GEN-LAST:event_duressPasswordToggleButtonActionPerformed
 
+    private void sourceDataPartitionPasswordToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {
+        handlePasswordToggleButton(
+                sourceDataPartitionPasswordToggleButton, sourceDataPartitionPasswordField);
+    }
+
+    private void copyDataPartitionCheckBoxItemStateChanged(java.awt.event.ItemEvent evt) {
+        updateSourceDataPartitionPasswordVisibility();
+    }
+
     private boolean checkNonEmptyPassword(
             JCheckBox passwordCheckBox, JPasswordField passwordField) {
 
@@ -1820,6 +1901,95 @@ public class InstallerPanels extends JPanel implements DocumentListener {
             toggleButton.setIcon(new ImageIcon(getClass().getResource(
                     "/icons/16x16/password-show-on.png")));
         }
+    }
+
+    private void updateSourceDataPartitionPasswordVisibility() {
+        SystemSource systemSource = getSystemSource();
+        Partition dataPartition = (systemSource == null) ? null
+                : systemSource.getDataPartition();
+
+        boolean showPassword = copyDataPartitionCheckBox.isEnabled()
+                && copyDataPartitionCheckBox.isSelected()
+                && dataPartition != null
+                && dataPartition.isLuksEncrypted()
+                && !DLCopy.isLuksMappingOpen(dataPartition);
+
+        // first check if the default LUKS password works; if so,
+        // no password needs to be entered manually
+        sourceDataPartitionDefaultPasswordWorks = false;
+        if (showPassword) {
+            try {
+                sourceDataPartitionDefaultPasswordWorks
+                        = dataPartition.usesDefaultLuksPassword();
+            } catch (IOException | InterruptedException ex) {
+                LOGGER.log(Level.WARNING, "", ex);
+            }
+            showPassword = !sourceDataPartitionDefaultPasswordWorks;
+        }
+
+        // show the password panel only when a password is needed;
+        // otherwise show the empty panel
+        ((java.awt.CardLayout) basicDataPartitionCardPanel.getLayout()).show(
+                basicDataPartitionCardPanel,
+                showPassword ? "sourceDataPartitionPasswordPanel"
+                        : "sourceDataPartitionNoPasswordPanel");
+
+        sourceDataPartitionPasswordField.setEnabled(showPassword);
+        sourceDataPartitionPasswordToggleButton.setEnabled(showPassword);
+    }
+
+    /**
+     * determines the used space of the given data partition. If the partition
+     * is encrypted and not open yet, it is decrypted with the default LUKS
+     * password (and closed again afterwards). returns -1, if the used space
+     * could not be determined
+     *
+     * @param dataPartition the data partition
+     * @return the used space in bytes or -1, if the used space could not be
+     * determined
+     */
+    private long getDataPartitionUsedSpace(Partition dataPartition) {
+
+        if (dataPartition.isLuksEncrypted()
+                && !DLCopy.isLuksMappingOpen(dataPartition)) {
+
+            // an encrypted data partition can only be read after decryption
+            // -> try the default password
+            try {
+                if (!dataPartition.usesDefaultLuksPassword()) {
+                    return -1;
+                }
+                dataPartition.luksOpen(Partition.DEFAULT_LUKS_PASSWORD);
+            } catch (IOException | InterruptedException ex) {
+                LOGGER.log(Level.WARNING, "", ex);
+                return -1;
+            }
+
+            try {
+                MountInfo mountInfo = dataPartition.mount();
+                String mountPath = mountInfo.getMountPath();
+                if (mountPath == null) {
+                    throw new IOException(
+                            "could not mount source data partition");
+                }
+                File mountPathFile = new File(mountPath);
+                return mountPathFile.getTotalSpace()
+                        - mountPathFile.getFreeSpace();
+            } catch (DBusException | IOException ex) {
+                LOGGER.log(Level.WARNING, "", ex);
+                return -1;
+            } finally {
+                // close the LUKS mapping again (the installer will re-open
+                // it when copying the data partition)
+                try {
+                    dataPartition.umount();
+                } catch (IOException | DBusException ex) {
+                    LOGGER.log(Level.WARNING, "", ex);
+                }
+            }
+        }
+
+        return dataPartition.getUsedSpace(false);
     }
 
     private void syncWidth(JComponent component1, JComponent component2) {
@@ -1949,13 +2119,25 @@ public class InstallerPanels extends JPanel implements DocumentListener {
 
         } else {
             copyDataPartitionCheckBox.setEnabled(true);
-            String checkBoxText = STRINGS.getString("Copy")
-                    + " (" + LernstickFileTools.getDataVolumeString(
-                            dataPartition.getUsedSpace(false), 1) + ')';
-            copyDataPartitionCheckBox.setText(checkBoxText);
             copyDataPartitionCheckBox.setToolTipText(null);
+
+            // determine the used space (for an encrypted data partition
+            // this requires decryption with the default password)
+            long usedSpace = getDataPartitionUsedSpace(dataPartition);
+            if (usedSpace >= 0) {
+                String checkBoxText = STRINGS.getString("Copy")
+                        + " (" + LernstickFileTools.getDataVolumeString(
+                                usedSpace, 1) + ')';
+                copyDataPartitionCheckBox.setText(checkBoxText);
+            } else {
+                // the used space can not be determined yet (e.g. when the
+                // default password does not decrypt the data partition)
+                // -> the installer will determine it when copying
+                copyDataPartitionCheckBox.setText(STRINGS.getString("Copy"));
+            }
         }
         syncWidth(copyExchangePartitionCheckBox, copyDataPartitionCheckBox);
+        updateSourceDataPartitionPasswordVisibility();
 
         if (StorageDevice.Type.USBFlashDrive == systemSource.getDeviceType()) {
             infoLabel.setIcon(new ImageIcon(getClass().getResource(
@@ -2100,8 +2282,67 @@ public class InstallerPanels extends JPanel implements DocumentListener {
         }
 
         SystemSource systemSource = dlCopySwingGUI.getSystemSource();
+        Partition dataPartition = systemSource.getDataPartition();
+
+        if (dataPartition != null && dataPartition.isLuksEncrypted()
+                && !DLCopy.isLuksMappingOpen(dataPartition)) {
+
+            // the source data partition is encrypted and not open yet
+            // -> decrypt it with the (default) password
+            String password = getSourceDataPartitionPassword();
+            if (password == null || password.isEmpty()) {
+                JOptionPane.showMessageDialog(dlCopySwingGUI,
+                        STRINGS.getString("Error_Source_Data_Partition_Password_Missing"),
+                        STRINGS.getString("Error"), JOptionPane.ERROR_MESSAGE);
+                return false;
+            }
+
+            try {
+                dataPartition.luksOpen(password);
+            } catch (IOException ex) {
+                LOGGER.log(Level.WARNING, "", ex);
+                JOptionPane.showMessageDialog(dlCopySwingGUI,
+                        STRINGS.getString("Error_Source_Data_Partition_Decryption_Failed"),
+                        STRINGS.getString("Error"), JOptionPane.ERROR_MESSAGE);
+                return false;
+            }
+
+            // determine the used space of the decrypted data partition
+            long dataSize = -1;
+            try {
+                MountInfo mountInfo = dataPartition.mount();
+                String mountPath = mountInfo.getMountPath();
+                if (mountPath == null) {
+                    throw new IOException(
+                            "could not mount source data partition");
+                }
+                File mountPathFile = new File(mountPath);
+                dataSize = mountPathFile.getTotalSpace()
+                        - mountPathFile.getFreeSpace();
+            } catch (DBusException | IOException ex) {
+                LOGGER.log(Level.WARNING, "", ex);
+                JOptionPane.showMessageDialog(dlCopySwingGUI,
+                        STRINGS.getString("Error_Source_Data_Partition_Mount_Failed"),
+                        STRINGS.getString("Error"), JOptionPane.ERROR_MESSAGE);
+                return false;
+            } finally {
+                // close the LUKS mapping again (the installer will re-open it
+                // when copying the data partition)
+                try {
+                    dataPartition.umount();
+                } catch (IOException | DBusException ex) {
+                    LOGGER.log(Level.WARNING, "", ex);
+                }
+            }
+
+            return checkPersistencePartition(
+                    dataSize, partitionSizes,
+                    "Error_No_Persistence_At_Target",
+                    "Error_Target_Persistence_Too_Small");
+        }
+
         return checkPersistencePartition(
-                systemSource.getDataPartition().getUsedSpace(false),
+                dataPartition.getUsedSpace(false),
                 partitionSizes, "Error_No_Persistence_At_Target",
                 "Error_Target_Persistence_Too_Small");
     }
@@ -2247,6 +2488,7 @@ public class InstallerPanels extends JPanel implements DocumentListener {
     private javax.swing.JTextField autoNumberPatternTextField;
     private javax.swing.JLabel autoNumberStartLabel;
     private javax.swing.JSpinner autoNumberStartSpinner;
+    private javax.swing.JPanel basicDataPartitionCardPanel;
     private javax.swing.JPanel basicDataPartitionPanel;
     private javax.swing.JPanel basicExchangePartitionPanel;
     private javax.swing.JPanel basicsPanel;
@@ -2327,6 +2569,11 @@ public class InstallerPanels extends JPanel implements DocumentListener {
     private javax.swing.JPanel selectionPanel;
     private javax.swing.JTabbedPane selectionTabbedPane;
     private javax.swing.JCheckBox showHardDisksCheckBox;
+    private javax.swing.JPanel sourceDataPartitionNoPasswordPanel;
+    private javax.swing.JPasswordField sourceDataPartitionPasswordField;
+    private javax.swing.JLabel sourceDataPartitionPasswordLabel;
+    private javax.swing.JPanel sourceDataPartitionPasswordPanel;
+    private javax.swing.JToggleButton sourceDataPartitionPasswordToggleButton;
     private javax.swing.JPanel sourcePanel;
     private javax.swing.JList<StorageDevice> storageDeviceList;
     private javax.swing.JScrollPane storageDeviceListScrollPane;

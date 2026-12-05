@@ -60,7 +60,23 @@ public final class RunningSystemSource extends SystemSource {
         LOGGER.log(Level.INFO,
                 "system exchange partition: {0}", exchangePartition);
 
-        dataPartition = storageDevice.getDataPartition();
+        Partition tmpDataPartition = storageDevice.getDataPartition();
+
+        // an encrypted data partition that is not used at boot time is not
+        // detected by the storage device, because its filesystem label can
+        // not be read without decryption -> use the encrypted partition as
+        // the data partition
+        if (tmpDataPartition == null) {
+            for (Partition partition : storageDevice.getPartitions()) {
+                if (partition.isLuksEncrypted()) {
+                    tmpDataPartition = partition;
+                    break;
+                }
+            }
+        }
+
+        dataPartition = tmpDataPartition;
+
         LOGGER.log(Level.INFO,
                 "system data partition: {0}", dataPartition);
 
