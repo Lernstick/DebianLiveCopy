@@ -1,3 +1,9 @@
+dlcopy (202612060825-1) lernstick-13; urgency=medium
+
+  * [3541ec] added focus handling when data partition password is missing or wrong
+
+ -- Ronny Standtke <ronny.standtke@gmx.net>  Sun, 06 Dec 2026 08:25:52 +0100
+
 dlcopy (202612052250-1) lernstick-13; urgency=medium
 
   * [2d071c] chore: add AGENTS.md
