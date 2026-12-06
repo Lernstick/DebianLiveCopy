@@ -2294,6 +2294,7 @@ public class InstallerPanels extends JPanel implements DocumentListener {
                 JOptionPane.showMessageDialog(dlCopySwingGUI,
                         STRINGS.getString("Error_Source_Data_Partition_Password_Missing"),
                         STRINGS.getString("Error"), JOptionPane.ERROR_MESSAGE);
+                focusSourceDataPartitionPasswordField();
                 return false;
             }
 
@@ -2304,6 +2305,7 @@ public class InstallerPanels extends JPanel implements DocumentListener {
                 JOptionPane.showMessageDialog(dlCopySwingGUI,
                         STRINGS.getString("Error_Source_Data_Partition_Decryption_Failed"),
                         STRINGS.getString("Error"), JOptionPane.ERROR_MESSAGE);
+                focusSourceDataPartitionPasswordField();
                 return false;
             }
 
@@ -2345,6 +2347,16 @@ public class InstallerPanels extends JPanel implements DocumentListener {
                 dataPartition.getUsedSpace(false),
                 partitionSizes, "Error_No_Persistence_At_Target",
                 "Error_Target_Persistence_Too_Small");
+    }
+
+    /**
+     * selects the basics tab and moves the focus to the source data partition
+     * password field
+     */
+    private void focusSourceDataPartitionPasswordField() {
+        selectionTabbedPane.setSelectedComponent(basicsPanel);
+        sourceDataPartitionPasswordField.selectAll();
+        sourceDataPartitionPasswordField.requestFocusInWindow();
     }
 
     private boolean checkPersistencePartition(
