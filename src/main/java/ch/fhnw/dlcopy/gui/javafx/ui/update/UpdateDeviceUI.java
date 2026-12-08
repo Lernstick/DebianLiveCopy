@@ -422,6 +422,7 @@ public class UpdateDeviceUI extends View {
                 false, // if hidden files in the user's home of the storage device should be deleted
                 lvFilesToOverwritte.getItems(), // the list of files to copy from the currently
                 DLCopy.getEnlargedSystemSize(runningSystemSource.getSystemSize()), // the "enlarged" system size (multiplied with a small file system overhead factor)
+                null, // the manually entered passwords for the encrypted data partition (not supported in the JavaFX UI yet)
                 new ReentrantLock() // the lock to aquire before executing in background
         ).execute();
     }

@@ -1912,7 +1912,7 @@ public class InstallerPanels extends JPanel implements DocumentListener {
                 && copyDataPartitionCheckBox.isSelected()
                 && dataPartition != null
                 && dataPartition.isLuksEncrypted()
-                && !DLCopy.isLuksMappingOpen(dataPartition);
+                && !dataPartition.isLuksMappingOpen();
 
         // first check if the default LUKS password works; if so,
         // no password needs to be entered manually
@@ -1951,7 +1951,7 @@ public class InstallerPanels extends JPanel implements DocumentListener {
     private long getDataPartitionUsedSpace(Partition dataPartition) {
 
         if (dataPartition.isLuksEncrypted()
-                && !DLCopy.isLuksMappingOpen(dataPartition)) {
+                && !dataPartition.isLuksMappingOpen()) {
 
             // an encrypted data partition can only be read after decryption
             // -> try the default password
@@ -2285,7 +2285,7 @@ public class InstallerPanels extends JPanel implements DocumentListener {
         Partition dataPartition = systemSource.getDataPartition();
 
         if (dataPartition != null && dataPartition.isLuksEncrypted()
-                && !DLCopy.isLuksMappingOpen(dataPartition)) {
+                && !dataPartition.isLuksMappingOpen()) {
 
             // the source data partition is encrypted and not open yet
             // -> decrypt it with the (default) password

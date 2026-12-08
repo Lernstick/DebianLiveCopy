@@ -48,6 +48,9 @@ public abstract class DetailedStorageDeviceRenderer extends JPanel
     private final static Icon DARK_GRAY_BOX = new ImageIcon(
             DetailedStorageDeviceRenderer.class.getResource(
                     "/icons/dark_gray_box.png"));
+    private final static Icon ORANGE_BOX = new ImageIcon(
+            DetailedStorageDeviceRenderer.class.getResource(
+                    "/icons/orange_box.png"));
     private final static Icon OK_ICON = new ImageIcon(
             DetailedStorageDeviceRenderer.class.getResource(
                     "/icons/16x16/dialog-ok-apply.png"));
@@ -59,6 +62,7 @@ public abstract class DetailedStorageDeviceRenderer extends JPanel
                     "/icons/16x16/dialog-cancel.png"));
     private final Color LIGHT_BLUE = new Color(170, 170, 255);
     private final Color DARK_BLUE = new Color(69, 69, 255);
+    private final Color CLOSED_LUKS_PARTITION_COLOR = new Color(255, 165, 0);
     private final SystemSource source;
     private long maxStorageDeviceSize;
     private final boolean showUpgradeInfo;
@@ -89,32 +93,49 @@ public abstract class DetailedStorageDeviceRenderer extends JPanel
         // set icon based on storage type
         StorageDevice.Type deviceType = storageDevice.getType();
         switch (deviceType) {
-            case HardDrive:
+            case HardDrive ->
                 iconLabel.setIcon(new ImageIcon(getClass().getResource(
                         "/icons/32x32/drive-harddisk.png")));
-                break;
-            case SDMemoryCard:
+            case SDMemoryCard ->
                 iconLabel.setIcon(new ImageIcon(getClass().getResource(
                         "/icons/32x32/media-flash-sd-mmc.png")));
-                break;
-            case USBFlashDrive:
+            case USBFlashDrive ->
                 iconLabel.setIcon(new ImageIcon(getClass().getResource(
                         "/icons/32x32/drive-removable-media-usb-pendrive.png")));
-                break;
-            default:
+            default -> {
                 iconLabel.setIcon(new ImageIcon(getClass().getResource(
                         "/icons/32x32/drive-removable-media.png")));
                 LOGGER.log(Level.WARNING,
                         "unsupported device type: {0}", deviceType);
+            }
         }
 
         // set device text
         DLCopySwingGUI.setStorageDeviceLabel(
                 descriptionLabel, storageDevice);
 
+        // the data partition that could be decrypted (e.g. with the entered
+        // passwords) is shown normally, even though the mapping is closed
+        // again
+        List<Partition> partitions = storageDevice.getPartitions();
+        Partition dataPartition = storageDevice.getDataPartition();
+
+        // run the upgrade-variant analysis (if upgrade info is shown); the
+        // result is cached by the storage device
+        StorageDevice.SystemUpgradeVariant systemUpgradeVariant = null;
+        if (showUpgradeInfo) {
+            try {
+                systemUpgradeVariant
+                        = storageDevice.getSystemUpgradeVariant(
+                                DLCopy.getEnlargedSystemSize(
+                                        source.getSystemSize()));
+            } catch (DBusException | IOException ex) {
+                LOGGER.log(Level.SEVERE, "", ex);
+            }
+        }
+
         // partition caption
         partitionCaptionPanel.removeAll();
-        List<Partition> partitions = storageDevice.getPartitions();
         for (int i = 0, size = partitions.size(); i < size; i++) {
             Partition partition = partitions.get(i);
             JLabel label = new JLabel();
@@ -126,13 +147,20 @@ public abstract class DetailedStorageDeviceRenderer extends JPanel
 
             boolean extended = partition.isExtended();
 
-            // set color box
+            // set color box: a LUKS partition that could not be decrypted
+            // is shown orange (same as in the partition graphics below)
+            boolean closedLuks = partition.isLuksEncrypted()
+                    && !partition.isLuksMappingOpen()
+                    && partition != dataPartition;
             try {
-                if (partition.isEfiPartition()) {
+                if (closedLuks) {
+                    label.setIcon(ORANGE_BOX);
+                } else if (partition.isEfiPartition()) {
                     label.setIcon(DARK_BLUE_BOX);
                 } else if (partition.isExchangePartition()) {
                     label.setIcon(YELLOW_BOX);
-                } else if (partition.isPersistencePartition()) {
+                } else if (partition == dataPartition
+                        || partition.isPersistencePartition()) {
                     label.setIcon(GREEN_BOX);
                 } else if (partition.isSystemPartition()) {
                     label.setIcon(BLUE_BOX);
@@ -159,17 +187,18 @@ public abstract class DetailedStorageDeviceRenderer extends JPanel
             } else {
                 stringBuilder.append(STRINGS.getString("Label"));
                 stringBuilder.append(": ");
-                stringBuilder.append(partition.getIdLabel());
+                stringBuilder.append(partition.getClearTextIdLabel());
                 stringBuilder.append("<br>");
                 stringBuilder.append(STRINGS.getString("FileSystem"));
                 stringBuilder.append(": ");
-                stringBuilder.append(partition.getIdType());
+                stringBuilder.append(partition.getClearTextIdType());
                 stringBuilder.append("<br>");
                 stringBuilder.append(STRINGS.getString("Used"));
                 stringBuilder.append(": ");
                 try {
                     long usedSpace;
-                    if (partition.isPersistencePartition()) {
+                    if (partition == dataPartition
+                            || partition.isPersistencePartition()) {
                         usedSpace = partition.getUsedSpace(true);
                     } else {
                         usedSpace = partition.getUsedSpace(false);
@@ -204,11 +233,7 @@ public abstract class DetailedStorageDeviceRenderer extends JPanel
         // upgrade info text
         if (showUpgradeInfo) {
 
-            try {
-                StorageDevice.SystemUpgradeVariant systemUpgradeVariant
-                        = storageDevice.getSystemUpgradeVariant(
-                                DLCopy.getEnlargedSystemSize(
-                                        source.getSystemSize()));
+            if (systemUpgradeVariant != null) {
                 switch (systemUpgradeVariant) {
                     case REGULAR:
                         switch (storageDevice.getEfiUpgradeVariant(
@@ -267,8 +292,6 @@ public abstract class DetailedStorageDeviceRenderer extends JPanel
                                 "unsupported upgradeVariant {0}",
                                 systemUpgradeVariant);
                 }
-            } catch (DBusException | IOException ex) {
-                LOGGER.log(Level.SEVERE, "", ex);
             }
         } else {
             upgradeInfoLabel.setText(null);
@@ -291,6 +314,7 @@ public abstract class DetailedStorageDeviceRenderer extends JPanel
         if (maxStorageDeviceSize == 0) {
             return;
         }
+
         LOGGER.log(Level.FINEST, "maxStorageDeviceSize = {0}",
                 maxStorageDeviceSize);
 
@@ -310,7 +334,10 @@ public abstract class DetailedStorageDeviceRenderer extends JPanel
         graphics2D.setPaint(Color.BLACK);
         graphics2D.drawRect(location.x, location.y, deviceWidth, height);
 
-        for (Partition partition : storageDevice.getPartitions()) {
+        List<Partition> partitions = storageDevice.getPartitions();
+        Partition dataPartition = storageDevice.getDataPartition();
+
+        for (Partition partition : partitions) {
 
             LOGGER.log(Level.FINEST,
                     "partition: {0}", partition.getDeviceAndNumber());
@@ -330,22 +357,31 @@ public abstract class DetailedStorageDeviceRenderer extends JPanel
             // determine color
             LOGGER.log(Level.FINEST, "partitionType: {0}", partition.getType());
             boolean extended = partition.isExtended();
-            try {
-                if (partition.isEfiPartition()) {
-                    graphics2D.setPaint(DARK_BLUE);
-                } else if (partition.isExchangePartition()) {
-                    graphics2D.setPaint(Color.YELLOW);
-                } else if (partition.isPersistencePartition()) {
-                    graphics2D.setPaint(Color.GREEN);
-                } else if (partition.isSystemPartition()) {
-                    graphics2D.setPaint(LIGHT_BLUE);
-                } else if (extended) {
-                    graphics2D.setPaint(Color.DARK_GRAY);
-                } else {
-                    graphics2D.setPaint(Color.GRAY);
+            boolean closedLuks = partition.isLuksEncrypted()
+                    && !partition.isLuksMappingOpen()
+                    && partition != dataPartition;
+            if (closedLuks) {
+                // the LUKS partition is not decrypted yet
+                graphics2D.setPaint(CLOSED_LUKS_PARTITION_COLOR);
+            } else {
+                try {
+                    if (partition.isEfiPartition()) {
+                        graphics2D.setPaint(DARK_BLUE);
+                    } else if (partition.isExchangePartition()) {
+                        graphics2D.setPaint(Color.YELLOW);
+                    } else if (partition == dataPartition
+                            || partition.isPersistencePartition()) {
+                        graphics2D.setPaint(Color.GREEN);
+                    } else if (partition.isSystemPartition()) {
+                        graphics2D.setPaint(LIGHT_BLUE);
+                    } else if (extended) {
+                        graphics2D.setPaint(Color.DARK_GRAY);
+                    } else {
+                        graphics2D.setPaint(Color.GRAY);
+                    }
+                } catch (DBusException ex) {
+                    LOGGER.log(Level.SEVERE, "", ex);
                 }
-            } catch (DBusException ex) {
-                LOGGER.log(Level.SEVERE, "", ex);
             }
 
             // paint colored partition rectangle
@@ -356,10 +392,11 @@ public abstract class DetailedStorageDeviceRenderer extends JPanel
             graphics2D.fillRect(x, y, partitionWidth, partitionHeight);
 
             // paint partition storage space usage (if known)
-            if (!extended) {
+            if (!extended && !closedLuks) {
                 try {
                     long usedSpace;
-                    if (partition.isPersistencePartition()) {
+                    if (partition == dataPartition
+                            || partition.isPersistencePartition()) {
                         usedSpace = partition.getUsedSpace(true);
                     } else {
                         usedSpace = partition.getUsedSpace(false);

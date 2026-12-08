@@ -94,18 +94,21 @@ public abstract class StorageDeviceListUpdater extends SwingWorker<Void, Void> {
 
     @Override
     protected void done() {
-        // manipulate list model on Swing Event Thread
-        storageDevices.forEach((device) -> {
-            listModel.addElement(device);
-        });
+        if (storageDevices != null) {
+            // manipulate list model on Swing Event Thread
+            storageDevices.forEach((device) -> {
+                listModel.addElement(device);
+            });
 
-        // try to restore the previous selection
-        for (StorageDevice selectedValue : selectedValues) {
-            int index = storageDevices.indexOf(selectedValue);
-            if (index != -1) {
-                list.addSelectionInterval(index, index);
+            // try to restore the previous selection
+            for (StorageDevice selectedValue : selectedValues) {
+                int index = storageDevices.indexOf(selectedValue);
+                if (index != -1) {
+                    list.addSelectionInterval(index, index);
+                }
             }
         }
+
         updateGUI();
         dialogHandler.hide();
     }

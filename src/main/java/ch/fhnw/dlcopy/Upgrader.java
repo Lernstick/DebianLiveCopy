@@ -69,6 +69,7 @@ public class Upgrader extends InstallerOrUpgrader {
     private final boolean deleteHiddenFiles;
     private final List<String> filesToOverwrite;
     private final long systemSizeEnlarged;
+    private final List<String> dataPartitionPasswords;
 
     UserConfiguration userConfiguration;
 
@@ -110,6 +111,8 @@ public class Upgrader extends InstallerOrUpgrader {
      * running system to the upgraded storage device
      * @param systemSizeEnlarged the "enlarged" system size (multiplied with a
      * small file system overhead factor)
+     * @param dataPartitionPasswords the manually entered passwords for the
+     * encrypted data partition (tried in order after the default LUKS password)
      * @param lock the lock to aquire before executing in background
      */
     public Upgrader(SystemSource source, List<StorageDevice> deviceList,
@@ -123,7 +126,8 @@ public class Upgrader extends InstallerOrUpgrader {
             boolean keepPrinterSettings, boolean keepNetworkSettings,
             boolean keepFirewallSettings, boolean keepUserSettings,
             boolean reactivateWelcome, boolean deleteHiddenFiles,
-            List<String> filesToOverwrite, long systemSizeEnlarged, Lock lock) {
+            List<String> filesToOverwrite, long systemSizeEnlarged,
+            List<String> dataPartitionPasswords, Lock lock) {
 
         super(source, deviceList, exchangePartitionLabel,
                 exchangePartitionFileSystem, dataPartitionFileSystem,
@@ -144,6 +148,7 @@ public class Upgrader extends InstallerOrUpgrader {
         this.deleteHiddenFiles = deleteHiddenFiles;
         this.filesToOverwrite = filesToOverwrite;
         this.systemSizeEnlarged = systemSizeEnlarged;
+        this.dataPartitionPasswords = dataPartitionPasswords;
     }
 
     @Override
@@ -178,7 +183,8 @@ public class Upgrader extends InstallerOrUpgrader {
                     StorageDevice.SystemUpgradeVariant upgradeVariant
                             = storageDevice.getSystemUpgradeVariant(
                                     DLCopy.getEnlargedSystemSize(
-                                            source.getSystemSize()));
+                                            source.getSystemSize()),
+                                    dataPartitionPasswords);
                     switch (upgradeVariant) {
                         case REGULAR:
                         case REPARTITION:
@@ -295,7 +301,8 @@ public class Upgrader extends InstallerOrUpgrader {
 
         // backup
         Partition dataPartition = storageDevice.getDataPartition();
-        String dataMountPoint = dataPartition.mount().getMountPath();
+        String dataMountPoint
+                = dataPartition.mount(dataPartitionPasswords).getMountPath();
         backupUserData(dataMountPoint, dataDestination);
         dataPartition.umount();
         backupExchangePartition(storageDevice, exchangeDestination);
@@ -372,13 +379,18 @@ public class Upgrader extends InstallerOrUpgrader {
             StorageDevice storageDevice, File restoreSourceDir)
             throws DBusException, IOException, SQLException {
 
+        // make sure that the data partition is detected (a LUKS encrypted
+        // partition can only be detected after decryption with the default
+        // password or the entered passwords)
+        storageDevice.getPartitions(dataPartitionPasswords);
         Partition dataPartition = storageDevice.getDataPartition();
         if (dataPartition == null) {
             LOGGER.warning("there is no data partition!");
             return;
         }
 
-        String mountPath = dataPartition.mount().getMountPath();
+        String mountPath
+                = dataPartition.mount(dataPartitionPasswords).getMountPath();
 
         // restore data
         dlCopyGUI.showUpgradeRestoreInit();
@@ -462,7 +474,7 @@ public class Upgrader extends InstallerOrUpgrader {
             return true;
         }
 
-        MountInfo dataMountInfo = dataPartition.mount();
+        MountInfo dataMountInfo = dataPartition.mount(dataPartitionPasswords);
         String dataMountPoint = dataMountInfo.getMountPath();
 
         // union old squashfs with data partition
@@ -608,14 +620,44 @@ public class Upgrader extends InstallerOrUpgrader {
         }
 
         // upgrade label (if necessary)
-        if (!(dataPartition.getIdLabel().equals(Partition.PERSISTENCE_LABEL))) {
-            ProcessExecutor processExecutor = new ProcessExecutor();
-            processExecutor.executeProcess("e2label",
-                    dataPartition.getFullDeviceAndNumber(),
-                    Partition.PERSISTENCE_LABEL);
+        // (the label of the partition inside the LUKS container is used, if
+        // the partition is encrypted and the cleartext label could be read)
+        String id = dataPartition.getClearTextIdLabel();
+        if (!(id.equals(Partition.PERSISTENCE_LABEL))) {
+            if (dataPartition.isLuksEncrypted()) {
+                // an encrypted data partition can only be labeled while the
+                // mapping is open
+                dataPartition.tryOpenLuksMapping(dataPartitionPasswords);
+                if (dataPartition.isLuksMappingOpen()) {
+                    try {
+                        setPersisctenceLabel(dataPartition,
+                                "/dev/mapper/"
+                                + dataPartition.getLUKSMappingName());
+                    } finally {
+                        dataPartition.luksClose();
+                    }
+                }
+            } else {
+                setPersisctenceLabel(dataPartition,
+                        dataPartition.getFullDeviceAndNumber());
+            }
         }
 
         return true;
+    }
+
+    private void setPersisctenceLabel(Partition dataPartition, String device) {
+        String fileSystem = dataPartition.getClearTextIdType();
+        ProcessExecutor processExecutor = new ProcessExecutor();
+        if (fileSystem.startsWith("ext")) {
+            processExecutor.executeProcess("e2label",
+                    device, Partition.PERSISTENCE_LABEL);
+        } else if (fileSystem.equals("btrfs")) {
+            processExecutor.executeProcess("btrfs",
+                    "filesystem", "label", device, Partition.PERSISTENCE_LABEL);
+        } else {
+            LOGGER.log(Level.WARNING, "unsupported filesystem {0}", fileSystem);
+        }
     }
 
     private void resetDataPartition(String cowPath, String dataMountPoint,
@@ -694,7 +736,7 @@ public class Upgrader extends InstallerOrUpgrader {
             addExclude(commandList, root + exclude);
         });
         commandList.add("-delete");
-        String[] command = commandList.toArray(new String[commandList.size()]);
+        String[] command = commandList.toArray(String[]::new);
         ProcessExecutor processExecutor = new ProcessExecutor();
         return processExecutor.executeProcess(true, true, command);
     }
@@ -841,6 +883,10 @@ public class Upgrader extends InstallerOrUpgrader {
         String devicePath = "/dev/" + device;
         Partition efiPartition = storageDevice.getEfiPartition();
         Partition exchangePartition = storageDevice.getExchangePartition();
+        // make sure that the data partition is detected (a LUKS encrypted
+        // partition can only be detected after decryption with the default
+        // password or the entered passwords)
+        storageDevice.getPartitions(dataPartitionPasswords);
         Partition dataPartition = storageDevice.getDataPartition();
         Partition systemPartition = storageDevice.getSystemPartition();
         int systemPartitionNumber = systemPartition.getNumber();
@@ -911,6 +957,10 @@ public class Upgrader extends InstallerOrUpgrader {
             // must update partition info because of changes above
             TimeUnit.SECONDS.sleep(7);
             storageDevice = new StorageDevice(storageDevice.getDevice());
+            // make sure that the data partition is detected (a LUKS
+            // encrypted partition can only be detected after decryption
+            // with the default password or the entered passwords)
+            storageDevice.getPartitions(dataPartitionPasswords);
             efiPartition = storageDevice.getEfiPartition();
             exchangePartition = storageDevice.getExchangePartition();
             dataPartition = storageDevice.getDataPartition();
@@ -925,7 +975,8 @@ public class Upgrader extends InstallerOrUpgrader {
 
         // make sure that systemPartition is unmounted
         if (!DLCopy.umount(systemPartition, dlCopyGUI)) {
-            return false;
+            throw new IOException(
+                    "can't unmount system partition " + systemPartition);
         }
 
         long enlargedSystemSize
@@ -1141,8 +1192,13 @@ public class Upgrader extends InstallerOrUpgrader {
                 || userConfiguration.getGdmAutoLogin() != null)) {
 
             // restore user settings after upgrading
+            // make sure that the data partition is detected (a LUKS
+            // encrypted partition can only be detected after decryption
+            // with the default password or the entered passwords)
+            storageDevice.getPartitions(dataPartitionPasswords);
             dataPartition = storageDevice.getDataPartition();
-            MountInfo dataMountInfo = dataPartition.mount();
+            MountInfo dataMountInfo
+                    = dataPartition.mount(dataPartitionPasswords);
             String dataMountPoint = dataMountInfo.getMountPath();
 
             MountInfo systemMountInfo = systemPartition.mount();

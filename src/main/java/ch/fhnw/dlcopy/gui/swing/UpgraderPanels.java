@@ -185,7 +185,8 @@ public class UpgraderPanels extends JPanel implements ListDataListener {
                 StorageDevice.SystemUpgradeVariant systemUpgradeVariant
                         = storageDevice.getSystemUpgradeVariant(
                                 DLCopy.getEnlargedSystemSize(
-                                        runningSystemSource.getSystemSize()));
+                                        runningSystemSource.getSystemSize()),
+                                getDataPartitionPasswords());
 
                 switch (systemUpgradeVariant) {
                     case REGULAR:
@@ -578,6 +579,10 @@ public class UpgraderPanels extends JPanel implements ListDataListener {
         osDefinitionLabel = new javax.swing.JLabel();
         noMediaPanel = new javax.swing.JPanel();
         noMediaLabel = new javax.swing.JLabel();
+        passwordsPanel = new javax.swing.JPanel();
+        passwordsPanelLabel = new javax.swing.JLabel();
+        dataPartitionPasswordsScrollPane = new javax.swing.JScrollPane();
+        dataPartitionPasswordsTextArea = new javax.swing.JTextArea();
         optionsPanel = new javax.swing.JPanel();
         upgradeSystemPartitionCheckBox = new javax.swing.JCheckBox();
         resetDataPartitionCheckBox = new javax.swing.JCheckBox();
@@ -651,6 +656,29 @@ public class UpgraderPanels extends JPanel implements ListDataListener {
             public void componentShown(java.awt.event.ComponentEvent evt) {
                 selectionTabbedPaneComponentShown(evt);
             }
+        });
+
+        // track the previously selected tab so that the storage device
+        // list is re-updated when the passwords panel was edited and the
+        // user switched back to the tab with the storage media
+        final int[] previousTabIndex = {-1};
+        selectionTabbedPane.addChangeListener(evt -> {
+            if (evt.getSource() != selectionTabbedPane) {
+                return;
+            }
+            int newIndex = selectionTabbedPane.getSelectedIndex();
+            // when switching back to the tab with the storage media after
+            // the passwords panel was edited, re-update the list with the
+            // then-existing passwords
+            if ((previousTabIndex[0] == selectionTabbedPane.indexOfComponent(
+                    passwordsPanel))
+                    && (newIndex == selectionTabbedPane.indexOfComponent(
+                            selectionPanel))) {
+                if (!getDataPartitionPasswords().equals(lastUpdatedPasswords)) {
+                    updateStorageDeviceList();
+                }
+            }
+            previousTabIndex[0] = newIndex;
         });
 
         selectionPanel.setLayout(new java.awt.GridBagLayout());
@@ -794,6 +822,32 @@ public class UpgraderPanels extends JPanel implements ListDataListener {
         selectionPanel.add(selectionCardPanel, gridBagConstraints);
 
         selectionTabbedPane.addTab(bundle.getString("Selection"), selectionPanel); // NOI18N
+
+        passwordsPanel.setLayout(new java.awt.GridBagLayout());
+
+        passwordsPanelLabel.setText(bundle.getString("Upgrade_Data_Partition_Passwords_Label")); // NOI18N
+        passwordsPanelLabel.setToolTipText(bundle.getString("Upgrade_Data_Partition_Passwords_ToolTipText")); // NOI18N
+        gridBagConstraints = new java.awt.GridBagConstraints();
+        gridBagConstraints.gridwidth = java.awt.GridBagConstraints.REMAINDER;
+        gridBagConstraints.anchor = java.awt.GridBagConstraints.LINE_START;
+        gridBagConstraints.insets = new java.awt.Insets(5, 10, 5, 10);
+        passwordsPanel.add(passwordsPanelLabel, gridBagConstraints);
+
+        dataPartitionPasswordsTextArea.setLineWrap(true);
+        dataPartitionPasswordsTextArea.setRows(4);
+        dataPartitionPasswordsTextArea.setToolTipText(bundle.getString("Upgrade_Data_Partition_Passwords_ToolTipText")); // NOI18N
+        dataPartitionPasswordsTextArea.setWrapStyleWord(true);
+        dataPartitionPasswordsScrollPane.setViewportView(dataPartitionPasswordsTextArea);
+
+        gridBagConstraints = new java.awt.GridBagConstraints();
+        gridBagConstraints.gridwidth = java.awt.GridBagConstraints.REMAINDER;
+        gridBagConstraints.fill = java.awt.GridBagConstraints.BOTH;
+        gridBagConstraints.weightx = 1.0;
+        gridBagConstraints.weighty = 1.0;
+        gridBagConstraints.insets = new java.awt.Insets(0, 10, 10, 10);
+        passwordsPanel.add(dataPartitionPasswordsScrollPane, gridBagConstraints);
+
+        selectionTabbedPane.addTab(bundle.getString("DLCopySwingGUI.upgradePasswordsPanel.TabConstraints.tabTitle"), passwordsPanel); // NOI18N
 
         optionsPanel.setLayout(new java.awt.GridBagLayout());
 
@@ -1404,9 +1458,15 @@ public class UpgraderPanels extends JPanel implements ListDataListener {
     }//GEN-LAST:event_selectionTabbedPaneComponentShown
 
     private void updateStorageDeviceList() {
+
+        // remember the passwords that are used for the update so that the
+        // list is only re-updated when the passwords were changed
+        lastUpdatedPasswords = getDataPartitionPasswords();
+
         new UpgradeStorageDeviceListUpdater(runningSystemSource,
                 dlCopySwingGUI, storageDeviceList, storageDeviceListModel,
-                showHardDisksCheckBox.isSelected()).execute();
+                showHardDisksCheckBox.isSelected(),
+                getDataPartitionPasswords()).execute();
     }
 
     private void selectBackupDestination(JTextField textField) {
@@ -1514,6 +1574,26 @@ public class UpgraderPanels extends JPanel implements ListDataListener {
             }
         }
         return stringBuilder.toString();
+    }
+
+    /**
+     * returns the passwords entered for the encrypted data partitions of the
+     * selected storage devices. All entered passwords are tried (in order)
+     * until one of them works
+     *
+     * @return the entered passwords, one entry per line (empty list if none
+     * were entered)
+     */
+    public List<String> getDataPartitionPasswords() {
+        List<String> passwords = new ArrayList<>();
+        String[] lines = dataPartitionPasswordsTextArea.getText().split("\\R");
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if (!trimmed.isEmpty()) {
+                passwords.add(trimmed);
+            }
+        }
+        return passwords;
     }
 
     private void handleListDataEvent(ListDataEvent e) {
@@ -1658,6 +1738,8 @@ public class UpgraderPanels extends JPanel implements ListDataListener {
     private javax.swing.JPanel currentUpgradePanel;
     private javax.swing.JLabel currentlyUpgradedDeviceLabel;
     private javax.swing.JLabel dataDefinitionLabel;
+    private javax.swing.JScrollPane dataPartitionPasswordsScrollPane;
+    private javax.swing.JTextArea dataPartitionPasswordsTextArea;
     private javax.swing.JCheckBox deleteHiddenFilesCheckBox;
     private javax.swing.ButtonGroup exchangeButtonGroup;
     private javax.swing.JLabel exchangeDefinitionLabel;
@@ -1687,6 +1769,8 @@ public class UpgraderPanels extends JPanel implements ListDataListener {
     private javax.swing.JPanel overwritePanel;
     private javax.swing.JButton overwriteRemoveButton;
     private javax.swing.JScrollPane overwriteScrollPane;
+    private javax.swing.JPanel passwordsPanel;
+    private javax.swing.JLabel passwordsPanelLabel;
     private javax.swing.JTabbedPane progressTabbedPane;
     private javax.swing.JCheckBox reactivateWelcomeCheckBox;
     private javax.swing.JRadioButton removeExchangeRadioButton;
@@ -1706,6 +1790,7 @@ public class UpgraderPanels extends JPanel implements ListDataListener {
     private javax.swing.JPanel selectionPanel;
     private javax.swing.JSeparator selectionSeparator;
     private javax.swing.JTabbedPane selectionTabbedPane;
+    private List<String> lastUpdatedPasswords = new ArrayList<>();
     private javax.swing.JCheckBox showHardDisksCheckBox;
     private javax.swing.JButton sortAscendingButton;
     private javax.swing.JButton sortDescendingButton;

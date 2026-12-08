@@ -23,7 +23,6 @@ import ch.fhnw.dlcopy.gui.swing.preferences.DLCopySwingGUIPreferencesHandler;
 import ch.fhnw.dlcopy.gui.swing.preferences.MainMenuPreferences;
 import ch.fhnw.filecopier.FileCopier;
 import ch.fhnw.jbackpack.RdiffBackupRestore;
-import ch.fhnw.util.DbusTools;
 import ch.fhnw.util.LernstickFileTools;
 import ch.fhnw.util.Partition;
 import ch.fhnw.util.ProcessExecutor;
@@ -108,8 +107,6 @@ public class DLCopySwingGUI extends JFrame
             = Logger.getLogger(DLCopySwingGUI.class.getName());
     private final static ProcessExecutor PROCESS_EXECUTOR
             = new ProcessExecutor();
-    private final static String UDISKS_ADDED = "added:";
-    private final static String UDISKS_REMOVED = "removed:";
 
     private final DateFormat timeFormat;
 
@@ -432,34 +429,18 @@ public class DLCopySwingGUI extends JFrame
 
         String line = (String) evt.getNewValue();
 
-        boolean deviceAdded;
-        Matcher matcher = null;
-        if (DbusTools.DBUS_VERSION == DbusTools.DbusVersion.V1) {
-            deviceAdded = line.startsWith(UDISKS_ADDED);
-        } else {
-            matcher = ADDED_PATTERN.matcher(line);
-            deviceAdded = matcher.matches();
-        }
+        Matcher matcher = ADDED_PATTERN.matcher(line);
+        boolean deviceAdded = matcher.matches();
 
         if (deviceAdded) {
-            String addedPath;
-            if (DbusTools.DBUS_VERSION == DbusTools.DbusVersion.V1) {
-                addedPath = line.substring(UDISKS_ADDED.length()).trim();
-            } else {
-                addedPath = matcher.group(1);
-            }
+            String addedPath = matcher.group(1);
             LOGGER.log(Level.INFO, "added path: \"{0}\"", addedPath);
             addStorageDevice(addedPath);
 
         } else {
             // check, if a device was removed
-            boolean deviceRemoved;
-            if (DbusTools.DBUS_VERSION == DbusTools.DbusVersion.V1) {
-                deviceRemoved = line.startsWith(UDISKS_REMOVED);
-            } else {
-                matcher = REMOVED_PATTERN.matcher(line);
-                deviceRemoved = matcher.matches();
-            }
+            matcher = REMOVED_PATTERN.matcher(line);
+            boolean deviceRemoved = matcher.matches();
             if (deviceRemoved) {
                 removeStorageDevice(line);
             }
@@ -1198,7 +1179,8 @@ public class DLCopySwingGUI extends JFrame
                 upgraderPanels.isReactivateWelcomeSelected(),
                 upgraderPanels.isDeleteHiddenFilesSelected(), overWriteList,
                 DLCopy.getEnlargedSystemSize(
-                        runningSystemSource.getSystemSize()), upgradeLock)
+                        runningSystemSource.getSystemSize()),
+                upgraderPanels.getDataPartitionPasswords(), upgradeLock)
                 .execute();
 
         updateTableActionListener
@@ -1898,7 +1880,8 @@ public class DLCopySwingGUI extends JFrame
                         upgraderPanels.isShowHardDiskSelected(),
                         storageDeviceListUpdateDialogHandler,
                         upgraderPanels.getDeviceListModel(),
-                        upgraderPanels.getDeviceList(), this, upgradeLock)
+                        upgraderPanels.getDeviceList(), this, upgradeLock,
+                        upgraderPanels.getDataPartitionPasswords())
                         .execute();
                 break;
 
@@ -2330,17 +2313,8 @@ public class DLCopySwingGUI extends JFrame
 
         @Override
         public void run() {
-            String binaryName;
-            String parameter;
-            if (DbusTools.DBUS_VERSION == DbusTools.DbusVersion.V1) {
-                binaryName = "udisks";
-                parameter = "--monitor";
-            } else {
-                binaryName = "udisksctl";
-                parameter = "monitor";
-            }
             executor.addPropertyChangeListener(DLCopySwingGUI.this);
-            executor.executeProcess(binaryName, parameter);
+            executor.executeProcess("udisksctl", "monitor");
         }
 
         public void stopMonitoring() {

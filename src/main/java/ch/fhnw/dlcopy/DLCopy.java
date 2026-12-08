@@ -40,9 +40,7 @@ import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.xml.parsers.ParserConfigurationException;
-import org.freedesktop.DBus;
 import org.freedesktop.dbus.DBusConnection;
-import org.freedesktop.dbus.UInt64;
 import org.freedesktop.dbus.exceptions.DBusException;
 import org.xml.sax.SAXException;
 
@@ -111,14 +109,12 @@ public class DLCopy {
             = Logger.getLogger(DLCopy.class.getName());
     private static final ProcessExecutor PROCESS_EXECUTOR
             = new ProcessExecutor();
+
     private static final long MINIMUM_PARTITION_SIZE = 200 * MEGA;
     private static final long MINIMUM_FREE_MEMORY = 300 * MEGA;
-    private static DBusConnection dbusSystemConnection;
-
     static {
         try {
-            dbusSystemConnection = DBusConnection.getConnection(
-                    DBusConnection.SYSTEM);
+            DBusConnection.getConnection(DBusConnection.SYSTEM);
         } catch (DBusException ex) {
             LOGGER.log(Level.SEVERE, "", ex);
             System.exit(-1);
@@ -1007,12 +1003,7 @@ public class DLCopy {
                 continue;
             }
 
-            String pathPrefix = "/org/freedesktop/";
-            if (DbusTools.DBUS_VERSION == DbusTools.DbusVersion.V1) {
-                pathPrefix += "UDisks/devices/";
-            } else {
-                pathPrefix += "UDisks2/block_devices/";
-            }
+            String pathPrefix = "/org/freedesktop/UDisks2/block_devices/";
             StorageDevice storageDevice = getStorageDevice(
                     pathPrefix + partition, includeHardDisks);
             if (storageDevice != null) {
@@ -1416,56 +1407,43 @@ public class DLCopy {
 
         // "parted <device> mklabel msdos" did NOT work correctly here!
         // (the partition table type was still unknown and booting failed)
-        int exitValue;
-        if (DbusTools.DBUS_VERSION == DbusTools.DbusVersion.V1) {
-            // "--print-reply" is needed in the call to dbus-send below to make
-            // the call synchronous
-            exitValue = PROCESS_EXECUTOR.executeProcess("dbus-send",
-                    "--system", "--print-reply",
-                    "--dest=org.freedesktop.UDisks",
-                    "/org/freedesktop/UDisks/devices/" + device.substring(5),
-                    "org.freedesktop.UDisks.Device.PartitionTableCreate",
-                    "string:mbr", "array:string:");
-
-        } else {
-            // Even more fun with udisks2! :-)
-            //
-            // Now whe have to call org.freedesktop.UDisks2.Block.Format
-            // This function has the signature 'sa{sv}'.
-            // dbus-send is unable to send messages with this signature.
-            // To quote the dbus-send manpage:
-            // ****************************
-            //  D-Bus supports more types than these, but dbus-send currently
-            //  does not. Also, dbus-send does not permit empty containers or
-            //  nested containers (e.g. arrays of variants).
-            // ****************************
-            //
-            // creating a Java interface also fails, see here:
-            // https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=777241
-            //
-            // So we have to create a script that calls python.
-            // This utterly sucks but our options are limited...
-            // exitValue = processExecutor.executeScript(true, true,
-            //         "python -c 'import dbus; "
-            //         + "dbus.SystemBus().call_blocking("
-            //         + "\"org.freedesktop.UDisks2\", "
-            //         + "\"/org/freedesktop/UDisks2/block_devices/"
-            //         + device.substring(5) + "\", "
-            //         + "\"org.freedesktop.UDisks2.Block\", "
-            //         + "\"Format\", \"sa{sv}\", (\"dos\", {}))'");
-            //
-            // It gets even better. The call above very often just fails with
-            // the following error message:
-            // Traceback (most recent call last):
-            // File "<string>", line 1, in <module>
-            // File "/usr/lib/python2.7/dist-packages/dbus/connection.py", line 651, in call_blocking message, timeout)
-            // dbus.exceptions.DBusException: org.freedesktop.UDisks2.Error.Failed: Error synchronizing after initial wipe: Timed out waiting for object
-            //
-            // So, for Debian 8 we retry with good old parted and hope for the
-            // best...
-            exitValue = PROCESS_EXECUTOR.executeProcess(true, true,
-                    "parted", "-s", device, "mklabel", "msdos");
-        }
+        // Even more fun with udisks2! :-)
+        //
+        // Now whe have to call org.freedesktop.UDisks2.Block.Format
+        // This function has the signature 'sa{sv}'.
+        // dbus-send is unable to send messages with this signature.
+        // To quote the dbus-send manpage:
+        // ****************************
+        //  D-Bus supports more types than these, but dbus-send currently
+        //  does not. Also, dbus-send does not permit empty containers or
+        //  nested containers (e.g. arrays of variants).
+        // ****************************
+        //
+        // creating a Java interface also fails, see here:
+        // https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=777241
+        //
+        // So we have to create a script that calls python.
+        // This utterly sucks but our options are limited...
+        // exitValue = processExecutor.executeScript(true, true,
+        //         "python -c 'import dbus; "
+        //         + "dbus.SystemBus().call_blocking("
+        //         + "\"org.freedesktop.UDisks2\", "
+        //         + "\"/org/freedesktop/UDisks2/block_devices/"
+        //         + device.substring(5) + "\", "
+        //         + "\"org.freedesktop.UDisks2.Block\", "
+        //         + "\"Format\", \"sa{sv}\", (\"dos\", {}))'");
+        //
+        // It gets even better. The call above very often just fails with
+        // the following error message:
+        // Traceback (most recent call last):
+        // File "<string>", line 1, in <module>
+        // File "/usr/lib/python2.7/dist-packages/dbus/connection.py", line 651, in call_blocking message, timeout)
+        // dbus.exceptions.DBusException: org.freedesktop.UDisks2.Error.Failed: Error synchronizing after initial wipe: Timed out waiting for object
+        //
+        // So, for Debian 8 we retry with good old parted and hope for the
+        // best...
+        int exitValue = PROCESS_EXECUTOR.executeProcess(true, true,
+                "parted", "-s", device, "mklabel", "msdos");
         if (exitValue != 0) {
             String errorMessage
                     = STRINGS.getString("Error_Creating_Partition_Table");
@@ -1704,7 +1682,7 @@ public class DLCopy {
         Partition sourceDataPartition = source.getDataPartition();
         boolean openedSourceByInstaller = false;
         if (sourceDataPartition.isLuksEncrypted()
-                && !isLuksMappingOpen(sourceDataPartition)) {
+                && !sourceDataPartition.isLuksMappingOpen()) {
             sourceDataPartition.luksOpen(
                     installer.getSourceDataPartitionPassword());
             openedSourceByInstaller = true;
@@ -1715,7 +1693,7 @@ public class DLCopy {
         // password if set, otherwise with the default LUKS password)
         boolean openedDestinationByInstaller = false;
         if (destinationDataPartition.isLuksEncrypted()
-                && !isLuksMappingOpen(destinationDataPartition)) {
+                && !destinationDataPartition.isLuksMappingOpen()) {
             String destinationPassword = installer.isPersonalPasswordSet()
                     ? installer.getPersonalPassword()
                     : Partition.DEFAULT_LUKS_PASSWORD;
@@ -1762,7 +1740,7 @@ public class DLCopy {
             // if we opened the LUKS mapping ourselves, make sure it is closed
             // again (e.g. if the copy failed before the umount above)
             if (openedSourceByInstaller
-                    && isLuksMappingOpen(sourceDataPartition)) {
+                    && sourceDataPartition.isLuksMappingOpen()) {
                 try {
                     sourceDataPartition.umount();
                 } catch (IOException | DBusException ex) {
@@ -1770,30 +1748,13 @@ public class DLCopy {
                 }
             }
             if (openedDestinationByInstaller
-                    && isLuksMappingOpen(destinationDataPartition)) {
+                    && destinationDataPartition.isLuksMappingOpen()) {
                 try {
                     destinationDataPartition.umount();
                 } catch (IOException | DBusException ex) {
                     LOGGER.log(Level.WARNING, "", ex);
                 }
             }
-        }
-    }
-
-    /**
-     * returns <code>true</code>, if the LUKS mapping for the given partition is
-     * open, <code>false</code> otherwise
-     *
-     * @param partition the partition to check
-     * @return <code>true</code>, if the LUKS mapping for the given partition is
-     * open, <code>false</code> otherwise
-     */
-    public static boolean isLuksMappingOpen(Partition partition) {
-        try {
-            return !partition.getLUKSMappingName().isEmpty();
-        } catch (IOException ex) {
-            LOGGER.log(Level.WARNING, "", ex);
-            return false;
         }
     }
 
@@ -2282,39 +2243,25 @@ public class DLCopy {
                                    path: {1}""",
                 new Object[]{Thread.currentThread().getName(), path});
 
-        String busName;
         Boolean isDrive = null;
         Boolean isLoop = null;
         long size;
         String deviceFile;
-        if (DbusTools.DBUS_VERSION == DbusTools.DbusVersion.V1) {
-            busName = "org.freedesktop.UDisks";
-            String interfaceName = "org.freedesktop.UDisks";
-            DBus.Properties deviceProperties
-                    = dbusSystemConnection.getRemoteObject(
-                            busName, path, DBus.Properties.class);
-            isDrive = deviceProperties.Get(interfaceName, "DeviceIsDrive");
-            isLoop = deviceProperties.Get(interfaceName, "DeviceIsLinuxLoop");
-            UInt64 size64 = deviceProperties.Get(interfaceName, "DeviceSize");
-            size = size64.longValue();
-            deviceFile = deviceProperties.Get(interfaceName, "DeviceFile");
-        } else {
-            String prefix = "org.freedesktop.UDisks2.";
-            try {
-                List<String> interfaceNames = DbusTools.getInterfaceNames(path);
-                isDrive = !interfaceNames.contains(prefix + "Partition");
-                isLoop = interfaceNames.contains(prefix + "Loop");
-            } catch (IOException | SAXException
-                    | ParserConfigurationException ex) {
-                LOGGER.log(Level.SEVERE, "", ex);
-            }
-            size = DbusTools.getLongProperty(path, prefix + "Block", "Size");
-            // the device is a char array terminated with a 0 byte
-            // we need to remove the 0 byte!
-            byte[] array = DbusTools.getByteArrayProperty(path,
-                    prefix + "Block", "Device");
-            deviceFile = new String(DbusTools.removeNullByte(array));
+        String prefix = "org.freedesktop.UDisks2.";
+        try {
+            List<String> interfaceNames = DbusTools.getInterfaceNames(path);
+            isDrive = !interfaceNames.contains(prefix + "Partition");
+            isLoop = interfaceNames.contains(prefix + "Loop");
+        } catch (IOException | SAXException
+                | ParserConfigurationException ex) {
+            LOGGER.log(Level.SEVERE, "", ex);
         }
+        size = DbusTools.getLongProperty(path, prefix + "Block", "Size");
+        // the device is a char array terminated with a 0 byte
+        // we need to remove the 0 byte!
+        byte[] array = DbusTools.getByteArrayProperty(path,
+                prefix + "Block", "Device");
+        deviceFile = new String(DbusTools.removeNullByte(array));
 
         // early return for non-drives
         // (partitions, loop devices, empty optical drives, ...)
